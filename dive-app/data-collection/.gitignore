@@ -3,3 +3,4 @@ data/*.log
 __pycache__/
 data/processed/sites.json
 data/processed/cells.json
+data/raw/inat_marine_obs.tsv.gz

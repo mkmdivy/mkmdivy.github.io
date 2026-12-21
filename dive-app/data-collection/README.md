@@ -22,6 +22,8 @@ in `data/.cache/`, so a re-run is quick and you can stop and restart at any poin
 | 4 | `04_species_per_cell.py` | `data/processed/cell_species.json` | Marine life recorded in each cell: iNaturalist research-grade sightings plus OBIS survey checklists |
 | 5 | `05_species_profiles.py` | `data/processed/species.json` | Species cards: common name, summary, conservation status, CC-licensed photos (iNaturalist) and images/**videos** (Wikimedia Commons) |
 | 5b | `05b_habitat_check.py` | `data/processed/species_habitat.json` | WoRMS habitat flags (marine/brackish/freshwater) + IUCN category per species via OBIS, used to drop lake/river species |
+| 7a | `07a_inat_marine_obs.py` | `data/raw/inat_marine_obs.tsv.gz` (not in git, 48 MB) | Streams the full iNaturalist observation dump (294M rows, AWS open data) and keeps 4.2M research-grade marine-life sightings |
+| 7b | `07b_hotspots_and_centres.py` | `app/hotspots.geojson`, `app/dive_centres.json` | **Where divers actually dive** (activity hotspots) and **where each dive centre usually dives** (see below) |
 | 6 | `06_build_app_dataset.py` | `app/sites.geojson`, `app/species.json`, `app/game_cards.json` | App-ready bundle: map layer, species cards, and game cards with a rarity tier |
 
 ```bash
@@ -35,6 +37,9 @@ python3 04_species_per_cell.py                          # then the whole world (
 python3 05_species_profiles.py --commons-top 300    # Commons videos for the 300 most-seen species
 python3 05b_habitat_check.py
 python3 06_build_app_dataset.py
+curl -s https://inaturalist-open-data.s3.amazonaws.com/taxa.csv.gz -o /tmp/taxa.csv.gz
+curl -s https://inaturalist-open-data.s3.amazonaws.com/observations.csv.gz | gzip -dc | python3 07a_inat_marine_obs.py /tmp/taxa.csv.gz   # ~20 min
+python3 07b_hotspots_and_centres.py /tmp/taxa.csv.gz                                                                                   # needs pip install shapely
 ```
 
 ## Collected so far (21 Dec 2026)
@@ -63,7 +68,41 @@ python3 06_build_app_dataset.py
 4. Wrecks and reefs from Wikidata are "places that might be dived", not confirmed dive sites. Treat
    OSM `sport=scuba_diving` plus your own users' check-ins as the confirmed layer.
 
+## Where does each dive centre dive? (step 7)
+
+No open dataset lists dive centres' sites, so they're inferred from where divers log underwater life:
+
+1. **Dive hotspots.** Marine sightings are grouped into ~1 km squares. One person logging fish, sharks/rays,
+   nudibranchs or cephalopods on one day in one square counts as one **dive event**. A square with ≥3 events
+   from ≥2 people is a hotspot: **56,315 worldwide**. Each has dive events, divers, species count, top 10
+   species, busiest months, a sea/freshwater flag, and a name when a Wikidata wreck/reef is within 1.5 km.
+2. **Logged-on-land filter.** Cameras have no GPS underwater, so many divers geotag photos at their hotel.
+   Hotspots more than ~1 km inland (Natural Earth land polygons, lakes excluded) are flagged `inland` and
+   not used for centres (27,100 of them, also including river and pond sightings).
+3. **Centre → usual spots.** Every hotspot within 25 km (day-boat range) is scored
+   `dive_events × min(1, species/30) / (1 + (km/10)²)`, so busy, species-rich spots count most and
+   nearby ones are preferred. The top 10 become `usual_spots`, each with a `share` (estimated share of the
+   centre's dives). Each centre also gets `named_sites_in_range` and `typical_marine_life`.
+   **11,731 of 18,089 centres** have at least one spot; `water` is `sea` for 10,752.
+
+Examples: Lembeh Strait (Indonesia) centres get nudibranchs, frogfish and coconut octopus; Baltic centres
+in Germany get sea stars, plaice and eelpout; Dahab gets Red Sea anemonefish and anthias.
+
+**Limits:** this estimates where divers go *near* a centre, not that centre's actual trip schedule.
+Town-centre shops can still pick up coastal spots where people logged photos on shore (e.g. the Cairns
+waterfront rather than the outer reef). Hotspot names are rare until OSM dive sites (step 1) are added.
+To get real per-centre site lists you'd need the centres' own websites, or let centres and users tag
+them in your app (a good feature for the app itself).
+
 ## App data format
+
+**`app/dive_centres.json`**: `{id, name, lat, lon, category, website, phone, country, locality, water,
+usual_spots: [{spot_id, name, km, dive_events, divers, species_n, best_months, share}],
+named_sites_in_range: [{id, name, kind, km}], typical_marine_life: [{name, common}]}`
+
+**`app/hotspots.geojson`**: Points with `dive_events`, `divers`, `observations`, `species_n`, `groups`,
+`sea`, `inland`, `best_months`, `top_species`, optional `name` / `named_site`.
+
 
 **`app/sites.geojson`**: one Point per site. Properties: `id`, `name`, `kind` (`dive_site` | `wreck` |
 `reef` | `marine_protected_area` | `dive_centre`), `depth_m`, `description`, `image`, `wikipedia`,
