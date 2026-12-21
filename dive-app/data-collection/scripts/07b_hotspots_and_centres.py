@@ -123,7 +123,7 @@ def main():
     centres = [s for s in sites if s["kind"] == "dive_centre" and (s.get("confidence") or 1) >= 0.5]
     nidx, hidx = grid_index(named, 0.05), grid_index(hot, 0.05)
     for k, h in enumerate(hot):
-        h["id"] = f"spot:{h['lat']:.2f},{h['lon']:.2f}"
+        h["id"] = f"spot:{h['lat']:.3f},{h['lon']:.3f}"
         h["top_species"] = [{"name": names.get(t, t), "common": common.get(names.get(t)), "obs": n}
                             for t, n in h.pop("_sp").most_common(10)]
         best = min(near(nidx, 0.05, h["lat"], h["lon"], 1.5), default=None, key=lambda x: x[0])
